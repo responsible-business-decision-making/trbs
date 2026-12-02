@@ -8,7 +8,7 @@ on:
 
 jobs:
   unittests:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
 
     steps:
     - uses: actions/checkout@v2
@@ -27,7 +27,7 @@ jobs:
       run: pipenv run python -m pytest --import-mode=append tests/
 
   pep8:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     continue-on-error: true
 
     steps:
