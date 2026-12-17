@@ -86,7 +86,7 @@ class CaseImporter:  # pylint: disable=too-few-public-methods
         """
         This function checks whether all necessary columns of a given table are provided. If necessary columns are
         missing a TemplateError is raised. If too many columns are provided the user receives a warning, but no error
-        is raised.
+        is raised. Additional columns starting with '_' are removed without a warning.
         :param to_check: dataframe that needs to be checked
         :param table: name of the table the dataframe is supposed to be
         :return: the dataframe with any additional non-necessary columns removed
@@ -100,8 +100,9 @@ class CaseImporter:  # pylint: disable=too-few-public-methods
             raise TemplateError(f"column(s) '{', '.join(missing_cols)}' are missing for '{table}'")
         # 2. Warn the user about columns that will not be used
         extra_cols = [col for col in column_list if col not in self.validate_dict[table]]
-        if extra_cols:
-            self._custom_warning(f"column(s) '{', '.join(extra_cols)}' are not used for '{table}'")
+        warning_cols = [col for col in extra_cols if not col.startswith("_")]
+        if warning_cols:
+            self._custom_warning(f"column(s) '{', '.join(warning_cols)}' are not used for '{table}'")
         # 3. Validate whether all mandatory fields are filled in
         if table in self.mandatory_fields:
             missing = set(columns_with_na) & set(self.mandatory_fields[table])
@@ -368,7 +369,7 @@ class CaseImporter:  # pylint: disable=too-few-public-methods
     def _validate_input_use_and_naming(self, ivi: set, evi: set, fixed: set) -> None:
         """
         This function validates whether all defined inputs are (i) are used in the dependencies and (ii) have a name
-        that does not overlap with another input type
+        that does not overlap with another input type. Each destination must be a key output or used as an argument.
         :param ivi: set of unique IVIs
         :param evi: set of unique EVIs
         :param fixed: set of unique fixed inputs
@@ -396,6 +397,12 @@ class CaseImporter:  # pylint: disable=too-few-public-methods
             raise TemplateError(f"Overlap for input(s) {ivi & fixed}. They are used as IVI as well as fixed input.")
         if evi & fixed:
             raise TemplateError(f"Overlap for input(s) {evi & fixed}. They are used as EVI as well as fixed input.")
+
+        unused_destinations = self._col("dependencies", "destination") - self._col("key_outputs") - all_arguments
+        if unused_destinations:
+            raise TemplateError(
+                f"Destination(s) {unused_destinations} are neither key outputs nor used as arguments in dependencies."
+            )
 
     def _validate_input_completeness(self, key: str, full_set: set) -> None:
         """
