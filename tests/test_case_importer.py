@@ -108,18 +108,37 @@ def test_check_data_columns(import_beerwiser_json, dataframe, table, expected_re
     pd.testing.assert_frame_equal(result, expected_result)
 
 
-def test_check_data_columns_warning(import_beerwiser_json):
+@pytest.mark.parametrize("extra_columns", [["EXTRA COL"], ["_helper", "EXTRA COL", "__notes"]])
+def test_check_data_columns_warning(import_beerwiser_json, extra_columns):
     """
     This function tests _check_data_columns to raise a warning when extra columns are provided.
     Note: the file extension (here: json) is not relevant for this test, so only one needs to be tested
     :param import_beerwiser_json: an CaseImporter class for the beerwiser case
     """
     with warnings.catch_warnings(record=True) as warning_list:
+        warnings.simplefilter("always")
         import_beerwiser_json._check_data_columns(
-            pd.DataFrame(columns=["fixed_input", "value", "EXTRA COL"]), "fixed_inputs"
+            pd.DataFrame(columns=["fixed_input", "value"] + extra_columns), "fixed_inputs"
         )
     expected_result = "column(s) 'EXTRA COL' are not used for 'fixed_inputs'"
+    assert len(warning_list) == 1
     assert str(warning_list[0].message) == expected_result
+
+
+def test_check_data_columns_helper_columns(import_beerwiser_json):
+    """
+    This function tests _check_data_columns to ensure that helper columns are ignored without raising warnings.
+    Note: the file extension (here: json) is not relevant for this test, so only one needs to be tested
+    :param import_beerwiser_json: an CaseImporter class for the beerwiser case
+    """
+    dataframe = pd.DataFrame({"fixed_input": ["cost"], "value": [10], "_helper": [20], "__notes": ["note"]})
+
+    with warnings.catch_warnings(record=True) as warning_list:
+        warnings.simplefilter("always")
+        result = import_beerwiser_json._check_data_columns(dataframe, "fixed_inputs")
+
+    assert not warning_list
+    pd.testing.assert_frame_equal(result, dataframe[["fixed_input", "value"]])
 
 
 def test_check_case_text_element(import_beerwiser_json):
@@ -525,6 +544,39 @@ def test_error_input_use_and_naming(import_beerwiser_json, ivi, evi, fixed, expe
         import_beerwiser_json._validate_input_use_and_naming(ivi, evi, fixed)
 
     assert str(template_error.value) == f"Template Error: {expected_error}"
+
+
+@pytest.mark.parametrize(
+    "destinations, argument_1, argument_2",
+    [
+        (["output"], [1], [2]),
+        (["intermediate", "output"], [1, "intermediate"], [2, 3]),
+        (["intermediate", "output"], [1, 3], [2, "intermediate"]),
+    ],
+)
+def test_validate_destination_use(import_beerwiser_json, destinations, argument_1, argument_2):
+    """Accept destinations that are key outputs or used as dependency arguments."""
+    import_beerwiser_json.dataframes_dict["key_outputs"] = pd.DataFrame({"key_output": ["output"]})
+    import_beerwiser_json.dataframes_dict["dependencies"] = pd.DataFrame(
+        {"destination": destinations, "argument_1": argument_1, "argument_2": argument_2}
+    )
+
+    import_beerwiser_json._validate_input_use_and_naming(set(), set(), set())
+
+
+def test_error_unused_destination(import_beerwiser_json):
+    """Reject destinations that are neither key outputs nor used as dependency arguments."""
+    import_beerwiser_json.dataframes_dict["key_outputs"] = pd.DataFrame({"key_output": ["output"]})
+    import_beerwiser_json.dataframes_dict["dependencies"] = pd.DataFrame(
+        {"destination": ["unused", "output"], "argument_1": [1, 2], "argument_2": [3, 4]}
+    )
+
+    with pytest.raises(TemplateError) as template_error:
+        import_beerwiser_json._validate_input_use_and_naming(set(), set(), set())
+
+    assert str(template_error.value) == (
+        "Template Error: Destination(s) {'unused'} are neither key outputs nor used as arguments in dependencies."
+    )
 
 
 def test_validate_input_completeness_dmo(import_beerwiser_json):
